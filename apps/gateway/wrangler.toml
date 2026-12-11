@@ -1,0 +1,18 @@
+name = "aegisgate-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+AEGIS_DEFAULT_RPM = "30"
+AEGIS_CACHE_TTL_SECONDS = "3600"
+AEGIS_CORS_ORIGIN = "*"
+
+# Configure secrets via `wrangler secret put`:
+# - GOOGLE_AI_STUDIO_API_KEY
+# - GROQ_API_KEY
+# - OPENROUTER_API_KEY
+# - UPSTASH_REDIS_REST_URL
+# - UPSTASH_REDIS_REST_TOKEN
+# - DATABASE_URL
+# - AEGIS_VALID_KEY_HASHES (optional comma-separated SHA-256 key hashes)

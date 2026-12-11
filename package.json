@@ -1,0 +1,21 @@
+{
+  "name": "aegisgate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-cost, OpenAI-compatible edge AI gateway with deterministic PII scrubbing, Redis caching, and multi-provider failover.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:gateway": "npm --workspace=@aegisgate/gateway run dev",
+    "dev:dashboard": "npm --workspace=@aegisgate/dashboard run dev",
+    "build": "npm --workspace=@aegisgate/shared run build && npm --workspace=@aegisgate/gateway run build && npm --workspace=@aegisgate/dashboard run build",
+    "typecheck": "npm --workspace=@aegisgate/shared run typecheck && npm --workspace=@aegisgate/gateway run typecheck && npm --workspace=@aegisgate/dashboard run typecheck",
+    "test": "npm --workspace=@aegisgate/gateway run test",
+    "key:create": "node scripts/create-api-key.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

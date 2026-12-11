@@ -1,0 +1,207 @@
+openapi: 3.1.0
+info:
+  title: AegisGate Edge AI Gateway API
+  version: 1.0.0
+  description: >
+    Zero-cost, OpenAI-compatible edge AI gateway featuring deterministic sub-2ms PII scrubbing,
+    SHA-256 exact response caching, sliding-window rate limiting, and Redis-backed multi-provider failover.
+servers:
+  - url: https://aegisgate.example.workers.dev
+    description: Production Cloudflare Workers Edge
+  - url: http://localhost:8787
+    description: Local Wrangler Dev Server
+security:
+  - bearerAuth: []
+paths:
+  /v1/health:
+    get:
+      summary: Edge health and circuit breaker snapshot
+      security: []
+      responses:
+        '200':
+          description: Health status and current distributed circuit states
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, degraded]
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  circuits:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CircuitStatusItem'
+  /v1/models:
+    get:
+      summary: List virtual model routing tiers
+      responses:
+        '200':
+          description: OpenAI-compatible model list
+        '401':
+          description: Missing or invalid API key
+  /v1/metrics/summary:
+    get:
+      summary: Aggregated observability telemetry for the dashboard
+      parameters:
+        - name: windowHours
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 168
+            default: 24
+      responses:
+        '200':
+          description: Metrics summary including cache hit ratio, P50/P95 latency, failover rate, and PII totals
+        '401':
+          description: Missing or invalid API key
+  /v1/circuits/override:
+    post:
+      summary: Force a provider/model circuit breaker into an explicit state
+      description: >
+        Authenticated admin endpoint used by the NOC dashboard to trip or reset a
+        distributed circuit breaker. Mutates the Upstash Redis `cb:{provider}:{model}`
+        key: `CLOSED` deletes the key, while `OPEN` and `HALF_OPEN` set it with the
+        supplied (or default) TTL so the override self-heals automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CircuitOverrideRequest'
+      responses:
+        '200':
+          description: The circuit state after applying the override
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CircuitStatusItem'
+        '400':
+          description: Invalid provider, model, state, or ttlSeconds
+        '401':
+          description: Missing or invalid API key
+  /v1/chat/completions:
+    post:
+      summary: Create a chat completion (JSON or SSE streaming)
+      parameters:
+        - name: X-Aegis-Rehydrate
+          in: header
+          description: Set to 'true' to re-substitute PII placeholders in the response using ephemeral request memory
+          schema:
+            type: boolean
+        - name: X-Aegis-No-Cache
+          in: header
+          description: Set to 'true' to bypass exact response caching
+          schema:
+            type: boolean
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+      responses:
+        '200':
+          description: OpenAI-compatible JSON completion or text/event-stream SSE response
+          headers:
+            X-Aegis-PII-Redacted:
+              schema:
+                type: integer
+            X-Aegis-Provider:
+              schema:
+                type: string
+                enum: [google, groq, openrouter, cache]
+            X-Aegis-Model:
+              schema:
+                type: string
+            X-Aegis-Cache:
+              schema:
+                type: string
+                enum: [HIT, MISS, BYPASS]
+            X-Aegis-Failover-Count:
+              schema:
+                type: integer
+        '400':
+          description: Invalid JSON or schema validation failure
+        '401':
+          description: Authentication error
+        '429':
+          description: Sliding-window rate limit exceeded
+        '503':
+          description: All upstream providers in the virtual tier failed
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    CircuitStatusItem:
+      type: object
+      properties:
+        provider:
+          type: string
+          enum: [google, groq, openrouter]
+        model:
+          type: string
+        state:
+          type: string
+          enum: [CLOSED, OPEN, HALF_OPEN]
+        ttlSeconds:
+          type: integer
+          nullable: true
+    CircuitOverrideRequest:
+      type: object
+      required: [provider, model, state]
+      properties:
+        provider:
+          type: string
+          enum: [google, groq, openrouter]
+        model:
+          type: string
+          description: Upstream model identifier (e.g. gemini-3.5-flash-lite)
+        state:
+          type: string
+          enum: [CLOSED, OPEN, HALF_OPEN]
+        ttlSeconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+          description: Optional cooldown override TTL for OPEN/HALF_OPEN states
+    ChatCompletionRequest:
+      type: object
+      required: [messages]
+      properties:
+        model:
+          type: string
+          enum: [aegis/fast, aegis/balanced, aegis/reasoning]
+          default: aegis/balanced
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role:
+                type: string
+                enum: [system, user, assistant]
+              content:
+                type: string
+        temperature:
+          type: number
+          minimum: 0
+          maximum: 2
+          default: 0.2
+        max_tokens:
+          type: integer
+        stream:
+          type: boolean
+          default: false
